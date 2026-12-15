@@ -265,6 +265,50 @@ def main(args):  # noqa: D103
         hl.copy_log(f"{output_dir}/logging/mito.log")
 
 
+def check_vep_results_path(parser: argparse.ArgumentParser, args) -> None:
+    """
+    Reject a vep results path that would make a vep run replace the input MatrixTable or this script's own output.
+
+    When run_vep is set, the MatrixTable at vep_results is always replaced, whether or not overwrite is set.
+    Paths are compared as text after trailing slashes are removed.
+
+    :param parser: Argument parser, used to report the error
+    :param args: Parsed arguments
+    :return: None
+    """
+    if not args.run_vep:
+        return
+
+    def is_same_or_inside(path: str, folder: str) -> bool:
+        return path == folder or path.startswith(folder + "/")
+
+    vep_results = args.vep_results.rstrip("/")
+    mt_path = args.mt_path.rstrip("/")
+    output_dir = args.output_dir.rstrip("/")
+    subset_name = "_gnomad" if args.subset_to_gnomad_release else ""
+    own_tables = [
+        f"{output_dir}/prior_to_vep.mt",
+        f"{output_dir}/prior_to_filter_genotypes.mt",
+        f"{output_dir}/annotated_combined{subset_name}.mt",
+        f"{output_dir}/combined_sites_only{subset_name}.ht",
+    ]
+
+    if is_same_or_inside(mt_path, vep_results) or is_same_or_inside(
+        vep_results, mt_path
+    ):
+        parser.error(
+            "--vep-results must not be the same path as --mt-path, contain it, or lie inside it when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+    if is_same_or_inside(output_dir, vep_results):
+        parser.error(
+            "--vep-results must not be --output-dir or a directory that contains it when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+    if any(is_same_or_inside(vep_results, table) for table in own_tables):
+        parser.error(
+            "--vep-results must not be one of the tables that this script writes to --output-dir when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="This script adds variant annotations to the mitochondria VCF/MT."
@@ -340,6 +384,7 @@ if __name__ == "__main__":
         parser.error(
             "--slack-token is no longer accepted because command-line arguments are visible to other users; set the SLACK_TOKEN environment variable instead."
         )
+    check_vep_results_path(parser, args)
     slack_token = os.environ.get("SLACK_TOKEN")
 
     # Both a slack token (SLACK_TOKEN environment variable) and slack channel must be supplied to receive notifications on slack
