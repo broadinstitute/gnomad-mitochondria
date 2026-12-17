@@ -2,6 +2,7 @@
 import argparse
 import hail as hl
 import logging
+import os
 
 from gnomad.utils.slack import slack_notifications
 from hail.utils.misc import new_temp_file
@@ -264,6 +265,50 @@ def main(args):  # noqa: D103
         hl.copy_log(f"{output_dir}/logging/mito.log")
 
 
+def check_vep_results_path(parser: argparse.ArgumentParser, args) -> None:
+    """
+    Reject a vep results path that would make a vep run replace the input MatrixTable or this script's own output.
+
+    When run_vep is set, the MatrixTable at vep_results is always replaced, whether or not overwrite is set.
+    Paths are compared as text after trailing slashes are removed.
+
+    :param parser: Argument parser, used to report the error
+    :param args: Parsed arguments
+    :return: None
+    """
+    if not args.run_vep:
+        return
+
+    def is_same_or_inside(path: str, folder: str) -> bool:
+        return path == folder or path.startswith(folder + "/")
+
+    vep_results = args.vep_results.rstrip("/")
+    mt_path = args.mt_path.rstrip("/")
+    output_dir = args.output_dir.rstrip("/")
+    subset_name = "_gnomad" if args.subset_to_gnomad_release else ""
+    own_tables = [
+        f"{output_dir}/prior_to_vep.mt",
+        f"{output_dir}/prior_to_filter_genotypes.mt",
+        f"{output_dir}/annotated_combined{subset_name}.mt",
+        f"{output_dir}/combined_sites_only{subset_name}.ht",
+    ]
+
+    if is_same_or_inside(mt_path, vep_results) or is_same_or_inside(
+        vep_results, mt_path
+    ):
+        parser.error(
+            "--vep-results must not be the same path as --mt-path, contain it, or lie inside it when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+    if is_same_or_inside(output_dir, vep_results):
+        parser.error(
+            "--vep-results must not be --output-dir or a directory that contains it when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+    if any(is_same_or_inside(vep_results, table) for table in own_tables):
+        parser.error(
+            "--vep-results must not be one of the tables that this script writes to --output-dir when --run-vep is set, because the new vep results replace whatever is at --vep-results."
+        )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="This script adds variant annotations to the mitochondria VCF/MT."
@@ -287,13 +332,16 @@ if __name__ == "__main__":
         help="MatrixTable path to output vep results (either the existing results or where to ouput new vep results if also setting run_vep).",
         required=True,
     )
+    # The Slack token is read from the SLACK_TOKEN environment variable. It is not
+    # accepted on the command line, where it would be visible in the job arguments
+    # and the process list; the hidden option only exists to reject it.
     parser.add_argument(
         "--slack-token",
-        help="Slack token that allows integration with slack.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--slack-channel",
-        help="Slack channel to post results and notifications to.",
+        help="Slack channel to post results and notifications to (requires the SLACK_TOKEN environment variable).",
     )
     parser.add_argument(
         "--min-het-threshold",
@@ -332,9 +380,20 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    # Both a slack token and slack channel must be supplied to receive notifications on slack
-    if args.slack_channel and args.slack_token:
-        with slack_notifications(args.slack_token, args.slack_channel):
+    if args.slack_token is not None:
+        parser.error(
+            "--slack-token is no longer accepted because command-line arguments are visible to other users; set the SLACK_TOKEN environment variable instead."
+        )
+    check_vep_results_path(parser, args)
+    slack_token = os.environ.get("SLACK_TOKEN")
+    if args.slack_channel and not slack_token:
+        parser.error(
+            "--slack-channel requires the SLACK_TOKEN environment variable to be set where this script runs (on Dataproc, in the driver's environment, not your local shell)."
+        )
+
+    # Both a slack token (SLACK_TOKEN environment variable) and slack channel must be supplied to receive notifications on slack
+    if args.slack_channel and slack_token:
+        with slack_notifications(slack_token, args.slack_channel):
             main(args)
     else:
         main(args)

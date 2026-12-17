@@ -86,10 +86,13 @@ cat >/vep.c <<EOF
 
 int
 main(int argc, char *const argv[]) {
+  /* Run /vep.sh as root with a fixed environment, never the caller's. */
+  char *const envp[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", NULL };
+
   if (setuid(geteuid()))
     perror( "setuid" );
 
-  execv("/vep.sh", argv);
+  execve("/vep.sh", argv, envp);
   return 0;
 }
 EOF
@@ -99,7 +102,7 @@ chmod u+s /vep
 cat >/vep.sh <<EOF
 #!/bin/bash
 
-docker run -i -v /vep_data/:/opt/vep/.vep/:ro ${VEP_DOCKER_IMAGE} \
+/usr/bin/docker run -i -v /vep_data/:/opt/vep/.vep/:ro ${VEP_DOCKER_IMAGE} \
   /opt/vep/src/ensembl-vep/vep "\$@"
 EOF
 chmod +x /vep.sh

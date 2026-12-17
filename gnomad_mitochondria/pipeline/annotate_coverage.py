@@ -175,13 +175,16 @@ if __name__ == "__main__":
         help="Temporary directory to use for intermediate outputs.",
         required=True,
     )
+    # The Slack token is read from the SLACK_TOKEN environment variable. It is not
+    # accepted on the command line, where it would be visible in the job arguments
+    # and the process list; the hidden option only exists to reject it.
     parser.add_argument(
         "--slack-token",
-        help="Slack token that allows integration with slack.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--slack-channel",
-        help="Slack channel to post results and notifications to.",
+        help="Slack channel to post results and notifications to (requires the SLACK_TOKEN environment variable).",
     )
     parser.add_argument(
         "--chunk-size",
@@ -195,9 +198,19 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
-    # Both a slack token and slack channel must be supplied to receive notifications on slack
-    if args.slack_channel and args.slack_token:
-        with slack_notifications(args.slack_token, args.slack_channel):
+    if args.slack_token is not None:
+        parser.error(
+            "--slack-token is no longer accepted because command-line arguments are visible to other users; set the SLACK_TOKEN environment variable instead."
+        )
+    slack_token = os.environ.get("SLACK_TOKEN")
+    if args.slack_channel and not slack_token:
+        parser.error(
+            "--slack-channel requires the SLACK_TOKEN environment variable to be set where this script runs (on Dataproc, in the driver's environment, not your local shell)."
+        )
+
+    # Both a slack token (SLACK_TOKEN environment variable) and slack channel must be supplied to receive notifications on slack
+    if args.slack_channel and slack_token:
+        with slack_notifications(slack_token, args.slack_channel):
             main(args)
     else:
         main(args)
