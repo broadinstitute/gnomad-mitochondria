@@ -386,6 +386,10 @@ if __name__ == "__main__":
         )
     check_vep_results_path(parser, args)
     slack_token = os.environ.get("SLACK_TOKEN")
+    if args.slack_channel and not slack_token:
+        parser.error(
+            "--slack-channel requires the SLACK_TOKEN environment variable to be set where this script runs (on Dataproc, in the driver's environment, not your local shell)."
+        )
 
     # Both a slack token (SLACK_TOKEN environment variable) and slack channel must be supplied to receive notifications on slack
     if args.slack_channel and slack_token:
