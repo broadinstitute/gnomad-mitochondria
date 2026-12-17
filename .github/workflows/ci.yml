@@ -26,6 +26,8 @@ jobs:
         run: |
           pip install wheel
           pip install -r requirements-dev.txt
+          # black 22.3.0 crashes with "There is no current event loop" when uvloop 0.22 or
+          # newer (a hail dependency) is installed. Remove this pin when black is upgraded.
           pip install hail gnomad "uvloop<0.22"
       - name: Check formatting
         run: black --check .
